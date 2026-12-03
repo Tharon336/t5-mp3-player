@@ -1,0 +1,7 @@
+{
+  "name": "EpdGrey",
+  "version": "0.1.0",
+  "description": "SSD1680 (DEPG0213BN) driver with custom waveforms: 4-grey, experimental 7-level, fast b/w differential",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}

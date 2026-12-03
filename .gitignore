@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+*.bin
+tools/hostsim/out/
+tools/hostsim/bin/
+.DS_Store
