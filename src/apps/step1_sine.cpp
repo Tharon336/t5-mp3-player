@@ -8,12 +8,12 @@
 
 #include <Arduino.h>
 #include <math.h>
+#include <esp32-hal-bt.h>   // btStart() / btStop() — uses correct compiled CONFIG mode
 #include <esp_bt.h>
 #include <esp_bt_main.h>
 #include <esp_bt_device.h>
 #include <esp_gap_bt_api.h>
 #include <esp_a2dp_api.h>
-#include <nvs_flash.h>
 
 namespace step1 {
 
@@ -116,37 +116,58 @@ void setup() {
     Serial.printf("[boot]      free=%u  maxBlock=%u  minFree=%u\n",
         ESP.getFreeHeap(), ESP.getMaxAllocHeap(), ESP.getMinFreeHeap());
 
-    // Free BLE memory — Classic BT only needed
-    esp_bt_controller_mem_release(ESP_BT_MODE_BLE);
-    Serial.printf("[afterBLE]  free=%u\n", ESP.getFreeHeap());
+    // Use Arduino-ESP32's btStart() — it sets cfg.mode from the compiled CONFIG,
+    // which is CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY in this framework build.
+    // Calling esp_bt_controller_init() directly with BT_CONTROLLER_INIT_CONFIG_DEFAULT()
+    // fails because that macro expands to mode=BTDM(3) but the library expects mode=CLASSIC_BT(2).
+    Serial.printf("[bt] ctrl status at boot: %d (0=IDLE,1=INITED,2=ENABLED)\n",
+        (int)esp_bt_controller_get_status());
+    bool started = btStart();
+    Serial.printf("[bt] btStart() -> %d  free=%u  maxBlock=%u\n",
+        (int)started, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    if (!started) {
+        Serial.println("[bt] FATAL: btStart() failed — stopping");
+        return;
+    }
 
-    nvs_flash_init();
-
-    esp_bt_controller_config_t btcfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    // btStart() only inits the controller — Bluedroid must be initialized separately
+    Serial.printf("[bt] bluedroid status after btStart: %d\n", (int)esp_bluedroid_get_status());
     esp_err_t e;
+    if (esp_bluedroid_get_status() == ESP_BLUEDROID_STATUS_UNINITIALIZED) {
+        e = esp_bluedroid_init();
+        Serial.printf("[bt] bluedroid_init -> %d  free=%u\n", (int)e, ESP.getFreeHeap());
+    }
+    if (esp_bluedroid_get_status() == ESP_BLUEDROID_STATUS_INITIALIZED) {
+        e = esp_bluedroid_enable();
+        Serial.printf("[bt] bluedroid_enable -> %d  free=%u\n", (int)e, ESP.getFreeHeap());
+    }
+    Serial.printf("[bt] bluedroid status now: %d (2=ENABLED ok)\n",
+        (int)esp_bluedroid_get_status());
 
-    e = esp_bt_controller_init(&btcfg);
-    Serial.printf("[bt] ctrl_init   -> %d  free=%u\n", (int)e, ESP.getFreeHeap());
-
-    e = esp_bt_controller_enable(ESP_BT_MODE_CLASSIC_BT);
-    Serial.printf("[bt] ctrl_enable -> %d  free=%u\n", (int)e, ESP.getFreeHeap());
-
-    e = esp_bluedroid_init();
-    Serial.printf("[bt] bd_init     -> %d  free=%u\n", (int)e, ESP.getFreeHeap());
-
-    e = esp_bluedroid_enable();
-    Serial.printf("[bt] bd_enable   -> %d  free=%u\n", (int)e, ESP.getFreeHeap());
-
-    esp_bt_dev_set_device_name("T5-Sine");
+    e = esp_bt_dev_set_device_name("T5-Sine");
+    Serial.printf("[bt] set_device_name -> %d\n", (int)e);
 
     esp_bt_io_cap_t iocap = ESP_BT_IO_CAP_NONE;
-    esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &iocap, sizeof(iocap));
-    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
+    e = esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &iocap, sizeof(iocap));
+    Serial.printf("[bt] set_security_param -> %d\n", (int)e);
 
-    esp_bt_gap_register_callback(gapCb);
-    esp_a2d_register_callback(a2dpCb);
-    esp_a2d_source_register_data_callback(onPcm);
-    esp_a2d_source_init();
+    e = (esp_err_t)esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
+    Serial.printf("[bt] set_scan_mode -> %d\n", (int)e);
+
+    e = esp_bt_gap_register_callback(gapCb);
+    Serial.printf("[gap] register_callback -> %d\n", (int)e);
+
+    e = esp_a2d_register_callback(a2dpCb);
+    Serial.printf("[a2dp] register_callback -> %d\n", (int)e);
+
+    e = esp_a2d_source_register_data_callback(onPcm);
+    Serial.printf("[a2dp] register_data_callback -> %d\n", (int)e);
+
+    e = esp_a2d_source_init();
+    Serial.printf("[a2dp] source_init -> %d\n", (int)e);
+    if (e != ESP_OK) {
+        Serial.println("[a2dp] FATAL: source_init failed — A2DP won't work");
+    }
 
     static TaskHandle_t ch;
     xTaskCreatePinnedToCore(connectTask, "btconn", 3072, nullptr, 3, &ch, 0);
