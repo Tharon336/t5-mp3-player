@@ -31,6 +31,11 @@ void loop() { modsmoke::loop(); }
 void setup() { btscan::setup(); }
 void loop() { btscan::loop(); }
 
+#elif APP_MODE == 4
+#include "apps/step1_sine.h"
+void setup() { step1::setup(); }
+void loop() { step1::loop(); }
+
 #else
 #error "Unknown APP_MODE"
 #endif

@@ -7,6 +7,8 @@
 // ---------------------------------------------------------------------------
 #define APP_GREY_CALIB   1  // env:greycal
 #define APP_FPS_TEST     2  // env:fpstest
+#define APP_BT_SCAN      3  // env:btscan
+#define APP_STEP1_SINE   4  // env:step1_sine  - debug Step 1: BT + 440 Hz sine only
 #define APP_DISPLAYTEST  5  // env:displaytest  - shows "RESETAT" to verify display
 #define APP_MODULES      9  // env:modules      - full player
 
